@@ -6,12 +6,12 @@ Thanks for your interest. This is a portfolio / learning project; issues and sma
 
 - Search existing issues first, and open an issue for larger changes so the approach can be agreed.
 - Keep claims honest: distinguish simulated, host-tested and hardware-measured results. Do not present simulation output as bench data.
-- Never commit secrets, tokens or personal data.
+- Never commit secrets, tokens or personal data. Copy `firmware/include/config.example.h` locally; never commit real credentials.
 
 ## Local checks
 
 ```bash
-pip install paho-mqtt pandas numpy scikit-learn streamlit
+pip install paho-mqtt pandas numpy scikit-learn
 python -m unittest discover -s tests -v
 ```
 
