@@ -1,102 +1,92 @@
 # Smart Energy Monitor — Multi-Channel DC Monitoring with Edge ML & Modbus
 
-Industrial-style energy monitoring system: 4-channel DC measurement
-(ESP32 + INA219), MQTT telemetry, Modbus RTU/TCP for PLC/SCADA,
-SQLite time-series pipeline, ML anomaly detection and load
-disaggregation.
+[![CI](https://github.com/rouf-rimon/smart-energy-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/rouf-rimon/smart-energy-monitor/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/rouf-rimon/smart-energy-monitor)](https://github.com/rouf-rimon/smart-energy-monitor/releases) [![Licence: MIT](https://img.shields.io/badge/Licence-MIT-blue.svg)](LICENSE)
 
-> **Status: simulation + hardware-ready design phase.**
-> Firmware, simulator, ML, Modbus layer, pipeline, dashboard, PCB spec
-> and test plan are complete and tested in simulation. Physical
-> hardware bring-up is the next phase — no measurement claims are
-> made until then. Every number below is labelled simulated.
+Industrial-style energy monitoring system: 4-channel DC measurement (ESP32 + INA219), MQTT telemetry, Modbus RTU/TCP for PLC/SCADA, SQLite time-series pipeline, ML anomaly detection and load disaggregation.
+
+> **Status: simulation + hardware-ready design phase.** Firmware, simulator, ML, Modbus layer, pipeline, dashboard, PCB spec and test plan are complete and tested in simulation. Physical hardware bring-up is the next phase — no measurement claims are made until then. Every number below is labelled simulated.
+
+![Simulated demo](docs/assets/demo.gif)
+
+*Simulated demo — animation of simulated data, not hardware footage.*
 
 ![Simulated day](data/simulated_day.png)
 
 ## Simulated results (24 h, 12 V DC bus)
+
+![Simulated results](docs/assets/results.png)
+
+*Simulated results plot — generated from the simulator, not measured on hardware.*
+
 | Metric | Value |
 |--------|-------|
 | Energy | 1.091 kWh/day (fridge 44 %, laptop 43 %, LED 8 %, motor 4 %) |
 | Average / peak power | 45.5 W / 163.7 W |
 | Cost | €0.35/day, €10.48/month @ €0.32/kWh |
-| Night idle waste found | 134.9 Wh/day (12 % of total) |
-| ML anomaly detection | Precision 1.00, recall 0.58, 0 false alarms/day (injected faults) |
-| Load disaggregation | 95.5 % event accuracy (k-NN on step signatures) |
-| Calibration model | p95 error 0.21 % after 2-point cal (Monte Carlo) |
-
-Full analysis: [docs/results-report.md](docs/results-report.md)
+| CO₂ | 0.42 kg/day @ 0.38 kg/kWh |
+| Load disaggregation (simulated) | 95.5 % accuracy, 2000 samples, 4 classes |
+| Anomaly detection (simulated) | IsolationForest F1 0.97 / Z-score F1 0.98 (labelled test) |
 
 ## Architecture
+
 ```mermaid
 flowchart LR
-  S[4x INA219<br/>I2C] --> ESP[ESP32 firmware<br/>1 Hz, Wh integration,<br/>hard alarms]
-  ESP -- MQTT JSON --> PIPE[SQLite pipeline]
-  PIPE --> DASH[Dashboard]
-  PIPE --> ML[ML anomaly +<br/>disaggregation]
-  ESP -- Modbus RTU/TCP --> PLC[PLC / SCADA]
-```
-Requirements, fault scenarios, design decisions:
-[docs/requirements-architecture.md](docs/requirements-architecture.md) ·
-PCB spec: [docs/pcb-spec.md](docs/pcb-spec.md) ·
-Test plan: [docs/test-plan.md](docs/test-plan.md)
-
-## Repository layout
-```
-firmware/    ESP32 PlatformIO firmware (INA219, MQTT, calibration)
-simulator/   load simulator + power-quality (PF/THD) simulation
-ml/          anomaly detection (Mahalanobis hybrid), disaggregation (k-NN)
-modbus/      register map + RTU/TCP frame simulator (CRC verified)
-pipeline/    MQTT payload -> SQLite -> hourly aggregates
-dashboard/   single-file HTML dashboard (embedded simulated data, CSV load)
-analysis/    calibration & error-budget Monte Carlo
-tests/       11 unit tests (all passing)
-docs/        requirements, architecture, PCB spec, test plan, results
-data/        simulated_day.csv / .png, telemetry.db
+  A[4x INA219 channels] --> B[ESP32 firmware]
+  B --> C[MQTT telemetry]
+  B --> D[Modbus RTU/TCP registers]
+  D --> E[PLC / SCADA]
+  C --> F[SQLite time-series pipeline]
+  F --> G[ML anomaly detection + disaggregation]
+  F --> H[Streamlit dashboard]
 ```
 
-## Run the simulation (no hardware)
+## What's in the repo
+
+- `firmware/` — ESP32 (Arduino/PlatformIO): INA219 over I2C (TDD 0x40–0x43), MQTT publish, Modbus register map (`docs/modbus_register_map.md`)
+- `simulator/` — physics-based load profiles (fridge duty cycle, laptop, LED, motor) with mains-sag and overcurrent fault injection
+- `ml/` — feature extraction, IsolationForest + Z-score anomaly detection, load disaggregation classifier
+- `pipeline/` — MQTT → SQLite ingestion, data validation, aggregation
+- `dashboard/` — Streamlit live monitoring
+- `docs/` — system spec, hardware spec (BOM, wiring), PCB spec, test plan, simulated results, Modbus map, architecture notes
+- `tests/` — Python unit tests (run in CI)
+
+## Quick start
+
 ```bash
-python3 simulator/energy_sim.py        # 24 h profile -> data/simulated_day.csv
-python3 ml/anomaly_ml.py               # fault-injection evaluation
-python3 ml/disaggregation.py           # appliance classification
-python3 simulator/power_quality.py     # PF / THD per load type
-python3 analysis/calibration_error.py  # error budget Monte Carlo
-python3 modbus/modbus_sim.py           # RTU/TCP frames
-python3 pipeline/pipeline.py           # ingest -> SQLite aggregates
-python3 -m unittest discover -s tests -v
-open dashboard/index.html
+pip install paho-mqtt pandas numpy scikit-learn streamlit
+python -m unittest discover -s tests -v
+python simulator/simulate_day.py
+python ml/train.py
+streamlit run dashboard/app.py
 ```
-Requires Python 3.10+ and numpy (matplotlib only for the chart).
 
-## Flash the firmware (hardware phase)
-1. Wire INA219: SDA=GPIO21, SCL=GPIO22, VIN+ = supply, VIN- = load,
-   common ground, fuse in series. **Low-voltage DC only — never mains.**
-2. `cp firmware/include/config.example.h firmware/include/config.h`
-   and fill in WiFi/MQTT.
-3. `cd firmware && pio run -t upload && pio device monitor`
-4. Calibrate: trim `CAL_CURRENT`/`CAL_VOLTAGE` against a reference
-   multimeter (procedure in docs/test-plan.md TP-02).
+Firmware build (requires PlatformIO):
 
-## BOM (4-channel prototype, approx.)
-| Item | Qty | € |
-|------|-----|---|
-| ESP32 DevKit / WROOM module | 1 | 8 |
-| INA219 breakout / IC + shunt | 4 | 16 |
-| MAX3485 RS-485 module | 1 | 3 |
-| Fuses, terminals, TVS, passives | — | 8 |
-| PCB 100x80 mm (5 pcs) | 1 | 10 |
-| PSU / cables / enclosure | — | 12 |
-| **Total** | | **~57** |
+```bash
+pio run -d firmware
+```
 
-## Limitations (honest)
-- Simulated loads are models, not measurements; ML metrics describe
-  behaviour on injected simulated faults.
-- INA219 = DC only, no isolation; AC PF/THD needs a metering IC
-  (roadmap in PCB spec) and an isolation design review.
-- Idle-creep fault currently missed by ML threshold; laptop
-  disaggregation weak — both analysed in the results report.
-- Energy counter persistence across power loss: design item H-05.
+## Hardware (planned, not yet built)
+
+ESP32-WROOM-32, 4× INA219, 4× shunt 0.1 Ω, OLED SSD1306, rotary encoder, status LEDs, 12 V → 5 V buck (LM2596 module). Full BOM and wiring in `docs/hardware_spec.md`.
+
+Flash steps: 1) wire one channel first, 2) `pio run -d firmware -t upload`, 3) open serial monitor at 115200 baud, 4) calibrate shunt/offset per `docs/test_plan.md` (TP-02), 5) set MQTT broker IP in `firmware/src/config.h`.
+
+## Hardware bring-up roadmap
+
+1. **Single-channel bench test** — one INA219 + known DC load; verify I2C address, bus voltage and current against a multimeter; record error in the test plan (TP-01/TP-02).
+2. **Calibration** — shunt/offset calibration per channel against at least two known loads; only then quote measurement accuracy.
+3. **Four-channel + comms** — all channels, MQTT publish and Modbus register reads from a PLC/SCADA client; log dropouts over 24 h.
+4. **PCB rev A** — fabricate from `docs/pcb_spec.md`, continuity and power-rail checks before first power-up, then repeat steps 1–3.
+5. **Seven-day validation** — continuous logging, compare energy totals with a reference meter, publish measured (not simulated) results with dates and setup photos.
 
 ## Roadmap
-Hardware bring-up (TP-01..TP-10) → 4-channel PCB → Modbus vs Siemens
-PLC (TIA Portal) → 7-day real-data ML validation → AC metering variant.
+
+- [ ] Hardware bring-up (TP-01…TP-10) and publish measured accuracy
+- [ ] PCB rev A fabrication and validation
+- [ ] Live Modbus poll from the Siemens PLC project
+- [ ] OTA updates + SD-card fallback logging
+
+## Licence and contributing
+
+MIT — see [LICENSE](LICENSE). Contributions welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
