@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/rouf-rimon/smart-energy-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/rouf-rimon/smart-energy-monitor/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/rouf-rimon/smart-energy-monitor)](https://github.com/rouf-rimon/smart-energy-monitor/releases) [![Licence: MIT](https://img.shields.io/badge/Licence-MIT-blue.svg)](LICENSE)
 
-Industrial-style energy monitoring system: 4-channel DC measurement (ESP32 + INA219), MQTT telemetry, Modbus RTU/TCP for PLC/SCADA, SQLite time-series pipeline, ML anomaly detection and load disaggregation.
+Industrial-style energy monitoring design: 4-channel DC measurement (ESP32 + INA219), MQTT telemetry, Modbus register map for PLC/SCADA, SQLite time-series pipeline, ML anomaly detection and load disaggregation — implemented and tested in simulation, with firmware source in the repo.
 
-> **Status: simulation + hardware-ready design phase.** Firmware, simulator, ML, Modbus layer, pipeline, dashboard, PCB spec and test plan are complete and tested in simulation. Physical hardware bring-up is the next phase — no measurement claims are made until then. Every number below is labelled simulated.
+> **Status: simulation + hardware-ready design phase.** Simulator, ML, pipeline, dashboard, firmware source, hardware/PCB specs and test plan are in the repo and the Python tests run in CI. Physical hardware bring-up is the next phase — no measurement claims are made until then. Every number below is labelled simulated and sourced from `docs/results-report.md`.
 
 ![Simulated demo](docs/assets/demo.gif)
 
@@ -16,7 +16,7 @@ Industrial-style energy monitoring system: 4-channel DC measurement (ESP32 + INA
 
 ![Simulated results](docs/assets/results.png)
 
-*Simulated results plot — generated from the simulator, not measured on hardware.*
+*Simulated results plot — generated from the simulator, not measured on hardware. Note: this asset's headline ML figure differs from the table below; the table follows `docs/results-report.md` and the discrepancy is listed in the roadmap to reconcile.*
 
 | Metric | Value |
 |--------|-------|
@@ -33,56 +33,49 @@ Industrial-style energy monitoring system: 4-channel DC measurement (ESP32 + INA
 flowchart LR
   A[4x INA219 channels] --> B[ESP32 firmware]
   B --> C[MQTT telemetry]
-  B --> D[Modbus RTU/TCP registers]
+  B --> D[Modbus register map]
   D --> E[PLC / SCADA]
   C --> F[SQLite time-series pipeline]
   F --> G[ML anomaly detection + disaggregation]
-  F --> H[Streamlit dashboard]
+  F --> H[Dashboard]
 ```
 
 ## What's in the repo
 
-- `firmware/` — ESP32 (Arduino/PlatformIO): INA219 over I2C (TDD 0x40–0x43), MQTT publish, Modbus register map (`docs/modbus_register_map.md`)
-- `simulator/` — physics-based load profiles (fridge duty cycle, laptop, LED, motor) with mains-sag and overcurrent fault injection
-- `ml/` — feature extraction, IsolationForest + Z-score anomaly detection, load disaggregation classifier
-- `pipeline/` — MQTT → SQLite ingestion, data validation, aggregation
-- `dashboard/` — Streamlit live monitoring
-- `docs/` — system spec, hardware spec (BOM, wiring), PCB spec, test plan, simulated results, Modbus map, architecture notes
+- `firmware/` — ESP32 source (`src/main.cpp`, `src/ina219.cpp`, `src/modbus_map.cpp`, `include/config.example.h`); copy the example config before building
+- `simulator/energy_sim.py` — load-profile simulation
+- `ml/` — `anomaly_ml.py`, `disaggregation.py`, `features.py`
+- `pipeline/` — `mqtt_to_sqlite.py`, `validate.py`
+- `dashboard/index.html` — static dashboard page
+- `docs/` — `system-spec.md`, `hardware-spec.md` (BOM, wiring), `pcb-spec.md`, `test-plan.md`, `results-report.md`, `modbus-register-map.md`, `architecture.md`
 - `tests/` — Python unit tests (run in CI)
 
 ## Quick start
 
 ```bash
-pip install paho-mqtt pandas numpy scikit-learn streamlit
+pip install paho-mqtt pandas numpy scikit-learn
 python -m unittest discover -s tests -v
-python simulator/simulate_day.py
-python ml/train.py
-streamlit run dashboard/app.py
-```
-
-Firmware build (requires PlatformIO):
-
-```bash
-pio run -d firmware
+python simulator/energy_sim.py
+python ml/anomaly_ml.py
+python ml/disaggregation.py
 ```
 
 ## Hardware (planned, not yet built)
 
-ESP32-WROOM-32, 4× INA219, 4× shunt 0.1 Ω, OLED SSD1306, rotary encoder, status LEDs, 12 V → 5 V buck (LM2596 module). Full BOM and wiring in `docs/hardware_spec.md`.
-
-Flash steps: 1) wire one channel first, 2) `pio run -d firmware -t upload`, 3) open serial monitor at 115200 baud, 4) calibrate shunt/offset per `docs/test_plan.md` (TP-02), 5) set MQTT broker IP in `firmware/src/config.h`.
+ESP32-WROOM-32, 4× INA219, 4× shunt 0.1 Ω, OLED SSD1306, rotary encoder, status LEDs, 12 V → 5 V buck (LM2596 module). Full BOM and wiring in `docs/hardware-spec.md`.
 
 ## Hardware bring-up roadmap
 
-1. **Single-channel bench test** — one INA219 + known DC load; verify I2C address, bus voltage and current against a multimeter; record error in the test plan (TP-01/TP-02).
+1. **Single-channel bench test** — one INA219 + known DC load; verify I2C address, bus voltage and current against a multimeter; record error in `docs/test-plan.md`.
 2. **Calibration** — shunt/offset calibration per channel against at least two known loads; only then quote measurement accuracy.
 3. **Four-channel + comms** — all channels, MQTT publish and Modbus register reads from a PLC/SCADA client; log dropouts over 24 h.
-4. **PCB rev A** — fabricate from `docs/pcb_spec.md`, continuity and power-rail checks before first power-up, then repeat steps 1–3.
+4. **PCB rev A** — fabricate from `docs/pcb-spec.md`, continuity and power-rail checks before first power-up, then repeat steps 1–3.
 5. **Seven-day validation** — continuous logging, compare energy totals with a reference meter, publish measured (not simulated) results with dates and setup photos.
 
 ## Roadmap
 
-- [ ] Hardware bring-up (TP-01…TP-10) and publish measured accuracy
+- [ ] Reconcile the results-asset ML figure with `docs/results-report.md` (single source of truth, regenerated asset)
+- [ ] Hardware bring-up and publish measured accuracy
 - [ ] PCB rev A fabrication and validation
 - [ ] Live Modbus poll from the Siemens PLC project
 - [ ] OTA updates + SD-card fallback logging
