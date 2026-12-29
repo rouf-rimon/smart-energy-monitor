@@ -11,11 +11,11 @@ Thanks for your interest. This is a portfolio / learning project; issues and sma
 ## Local checks
 
 ```bash
-python -m pip install -r requirements.txt
-python -m pytest tests/ -q
+pip install paho-mqtt pandas numpy scikit-learn streamlit
+python -m unittest discover -s tests -v
 ```
 
-CI runs the same host tests on every push and pull request. Firmware / hardware changes should state clearly what was and was not tested on real hardware.
+CI runs the host tests on every push and pull request. Firmware / hardware changes should state clearly what was and was not tested on real hardware.
 
 ## Pull requests
 
